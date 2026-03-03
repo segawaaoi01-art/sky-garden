@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Family Sky Worlds - Persistent</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* CSSは前回と同様のため、一部省略・維持 */
+        :root {
+            --bg-0: linear-gradient(to bottom, #00d2ff 0%, #2ecc71 100%);
+            --bg-1: linear-gradient(to bottom, #ff9966 0%, #ffde59 100%);
+            --bg-2: linear-gradient(to bottom, #a18cd1 0%, #fbc2eb 100%);
+            --bg-3: linear-gradient(to bottom, #84fab0 0%, #8fd3f4 100%);
+            --bg-4: linear-gradient(to bottom, #cfd9df 0%, #e2ebf0 100%);
+        }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: 'Helvetica Neue', Arial, sans-serif; transition: background 0.5s ease; background: var(--bg-0) fixed; }
+        #app-wrapper { position: relative; width: 100vw; height: 100vh; }
+        .char-glow { position: absolute; bottom: 130px; left: 50%; transform: translateX(-50%); width: 140px; height: 140px; background: radial-gradient(circle, rgba(255,255,255,0.4) 0%, rgba(255,255,255,0) 70%); z-index: 1; pointer-events: none; }
+        .character { position: absolute; bottom: 160px; left: 50%; transform: translateX(-50%); width: 80px; height: 80px; background-color: white; mask: url('https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.x/svgs/solid/user.svg') no-repeat center; -webkit-mask: url('https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.x/svgs/solid/user.svg') no-repeat center; z-index: 5; opacity: 0.9; pointer-events: none; }
+        .bubble { position: absolute; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(5px); padding: 10px; border-radius: 50% 40% 50% 40% / 40% 50% 40% 50%; font-size: 13px; color: #2d3436; box-shadow: 0 4px 15px rgba(0,0,0,0.1); width: 110px; height: 70px; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: grab; z-index: 10; user-select: none; touch-action: none; animation: drift 5s ease-in-out infinite alternate; }
+        .bubble.active { position: fixed; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) scale(1.1) !important; width: 260px; height: auto; min-height: 120px; border-radius: 20px; z-index: 10000; background: white; cursor: default; animation: none; display: flex !important; }
+        .bubble-text { outline: none; word-break: break-all; width: 90%; }
+        .controls { display: none; gap: 15px; margin-top: 15px; }
+        .bubble.active .controls { display: flex; }
+        .control-btn { border: none; border-radius: 25px; padding: 8px 15px; cursor: pointer; color: white; font-size: 14px; }
+        .bottom-panel { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; gap: 12px; z-index: 5000; width: 100%; }
+        .tab-menu { display: flex; gap: 8px; max-width: 95vw; overflow-x: auto; background: rgba(255, 255, 255, 0.3); padding: 6px 12px; border-radius: 30px; backdrop-filter: blur(10px); scrollbar-width: none; }
+        .tab-menu::-webkit-scrollbar { display: none; }
+        .tab-btn { border: none; padding: 8px 16px; border-radius: 20px; cursor: pointer; font-size: 13px; font-weight: bold; transition: 0.3s; background: transparent; color: white; white-space: nowrap; user-select: none; }
+        .tab-btn.active { background: white; color: #333; }
+        .add-btn { background: rgba(255,255,255,0.2); width: 36px; padding: 8px 0; }
+        .input-area { display: flex; gap: 10px; background: rgba(255, 255, 255, 0.5); padding: 10px 15px; border-radius: 40px; backdrop-filter: blur(10px); }
+        input[type="text"] { padding: 10px 15px; border-radius: 20px; border: none; width: 200px; outline: none; font-size: 16px; }
+        .send-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: #fff; color: #00d2ff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+        @keyframes drift { 0% { transform: translate(0, 0) rotate(0deg); } 100% { transform: translate(6px, -10px) rotate(3deg); } }
+    </style>
+</head>
+<body>
+
+<div id="app-wrapper">
+    <div class="char-glow"></div>
+    <div class="character"></div>
+</div>
+
+<div class="bottom-panel">
+    <div class="tab-menu" id="tabMenu">
+        <button class="tab-btn add-btn" id="addTabBtn" onclick="askNewWorldName()"><i class="fa-solid fa-plus"></i></button>
+    </div>
+    <div class="input-area">
+        <input type="text" id="traitInput" placeholder="いいところ見つけた！">
+        <button class="send-btn" onclick="handleAddBubble()">
+            <i class="fa-solid fa-paper-plane"></i>
+        </button>
+    </div>
+</div>
+
+<script>
+    const wrapper = document.getElementById('app-wrapper');
+    let currentWorldId = 0;
+    let worldList = []; // { id, name }
+    let allBubblesData = []; // { id, text, x, y, worldId }
+    let pressTimer;
+
+    // --- 初期化処理 ---
+    window.onload = () => {
+        loadData();
+        renderTabs();
+        renderBubbles();
+        switchWorld(currentWorldId);
+    };
+
+    // --- データ保存・読み込みロジック ---
+    function saveData() {
+        localStorage.setItem('skyGarden_worlds', JSON.stringify(worldList));
+        localStorage.setItem('skyGarden_bubbles', JSON.stringify(allBubblesData));
+        localStorage.setItem('skyGarden_lastWorldId', currentWorldId);
+    }
+
+    function loadData() {
+        const savedWorlds = localStorage.getItem('skyGarden_worlds');
+        const savedBubbles = localStorage.getItem('skyGarden_bubbles');
+        const lastId = localStorage.getItem('skyGarden_lastWorldId');
+
+        worldList = savedWorlds ? JSON.parse(savedWorlds) : [{ id: 0, name: '自分' }];
+        allBubblesData = savedBubbles ? JSON.parse(savedBubbles) : [];
+        currentWorldId = lastId ? parseInt(lastId) : 0;
+    }
+
+    // --- 描画処理 ---
+    function renderTabs() {
+        const addBtn = document.getElementById('addTabBtn');
+        // 既存のタブボタンを削除（＋ボタン以外）
+        const oldBtns = document.querySelectorAll('.tab-btn:not(.add-btn)');
+        oldBtns.forEach(b => b.remove());
+
+        worldList.forEach(w => {
+            const btn = document.createElement('button');
+            btn.className = 'tab-btn' + (w.id === currentWorldId ? ' active' : '');
+            btn.id = `tab-${w.id}`;
+            btn.innerText = w.name;
+            btn.onclick = () => switchWorld(w.id);
+            btn.ondblclick = () => editTabName(w.id);
+            btn.ontouchstart = () => handleLongPress(w.id);
+            addBtn.parentNode.insertBefore(btn, addBtn);
+        });
+    }
+
+    function renderBubbles() {
+        // 画面上の吹き出しを一旦クリア
+        const oldBubbles = document.querySelectorAll('.bubble');
+        oldBubbles.forEach(b => b.remove());
+
+        allBubblesData.forEach(data => {
+            createBubbleElement(data);
+        });
+    }
+
+    // --- アクション ---
+    function switchWorld(id) {
+        currentWorldId = id;
+        const index = worldList.findIndex(w => w.id === id);
+        if (index === -1) return; // 削除された場合などの安全策
+        
+        document.body.style.background = `var(--bg-${index % 5}) fixed`;
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        const activeBtn = document.getElementById(`tab-${id}`);
+        if(activeBtn) activeBtn.classList.add('active');
+
+        document.querySelectorAll('.bubble').forEach(el => {
+            const bId = el.getAttribute('data-id');
+            const data = allBubblesData.find(d => d.id == bId);
+            el.style.display = (data && data.worldId === id) ? 'flex' : 'none';
+            el.classList.remove('active');
+        });
+        saveData();
+    }
+
+    function handleAddBubble() {
+        const input = document.getElementById('traitInput');
+        const text = input.value.trim();
+        if (!text) return;
+
+        // 重なり防止配置
+        let rx, ry, isOverlapping = true;
+        while(isOverlapping) {
+            rx = Math.random() * (window.innerWidth - 140) + 20;
+            ry = Math.random() * (window.innerHeight - 400) + 60;
+            if (Math.abs(rx + 55 - window.innerWidth/2) > 80 || Math.abs(ry + 35 - (window.innerHeight - 200)) > 100) isOverlapping = false;
+        }
+
+        const newData = {
+            id: Date.now(),
+            text: text,
+            x: rx,
+            y: ry,
+            worldId: currentWorldId
+        };
+
+        allBubblesData.push(newData);
+        createBubbleElement(newData);
+        saveData();
+
+        input.value = "";
+        input.blur();
+    }
+
+    function createBubbleElement(data) {
+        const el = document.createElement('div');
+        el.className = 'bubble';
+        el.setAttribute('data-id', data.id);
+        el.style.left = data.x + 'px';
+        el.style.top = data.y + 'px';
+        el.style.display = (data.worldId === currentWorldId) ? 'flex' : 'none';
+        el.innerHTML = `
+            <span class="bubble-text">${data.text}</span>
+            <div class="controls">
+                <button class="control-btn" style="background:#e74c3c" onclick="deleteBubble(event, ${data.id})"><i class="fa-solid fa-trash-can"></i></button>
+                <button class="control-btn" style="background:#2ecc71" onclick="doneBubble(event, ${data.id})"><i class="fa-solid fa-check"></i> 完了</button>
+            </div>
+        `;
+        setupBubbleEvents(el, data.id);
+        wrapper.appendChild(el);
+    }
+
+    function setupBubbleEvents(el, id) {
+        let isDragging = false;
+        let sx, sy, ix, iy;
+
+        const onStart = (e) => {
+            if (el.classList.contains('active')) return;
+            const t = e.type.includes('touch') ? e.touches[0] : e;
+            isDragging = false;
+            ix = t.clientX; iy = t.clientY;
+            sx = parseFloat(el.style.left); sy = parseFloat(el.style.top);
+
+            const onMove = (me) => {
+                const mt = me.type.includes('touch') ? me.touches[0] : me;
+                if (Math.abs(mt.clientX - ix) > 5 || Math.abs(mt.clientY - iy) > 5) {
+                    isDragging = true;
+                    const nx = sx + mt.clientX - ix;
+                    const ny = sy + mt.clientY - iy;
+                    el.style.left = nx + 'px';
+                    el.style.top = ny + 'px';
+                    // データ更新
+                    const d = allBubblesData.find(b => b.id === id);
+                    if(d) { d.x = nx; d.y = ny; }
+                }
+            };
+            const onEnd = () => {
+                if(isDragging) saveData();
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('touchmove', onMove);
+            };
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('touchmove', onMove, { passive: false });
+            document.addEventListener('mouseup', onEnd, { once: true });
+            document.addEventListener('touchend', onEnd, { once: true });
+        };
+        el.addEventListener('mousedown', onStart);
+        el.addEventListener('touchstart', onStart, { passive: false });
+
+        el.addEventListener('click', (e) => {
+            if (isDragging) return;
+            e.stopPropagation();
+            if (el.classList.contains('active')) return;
+            document.querySelectorAll('.bubble.active').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+            const ts = el.querySelector('.bubble-text');
+            ts.contentEditable = true;
+            ts.focus();
+        });
+    }
+
+    function deleteBubble(e, id) {
+        e.stopPropagation();
+        allBubblesData = allBubblesData.filter(d => d.id !== id);
+        const el = document.querySelector(`.bubble[data-id="${id}"]`);
+        el.style.transform = "scale(0)";
+        setTimeout(() => { el.remove(); saveData(); }, 200);
+    }
+
+    function doneBubble(e, id) {
+        e.stopPropagation();
+        const el = document.querySelector(`.bubble[data-id="${id}"]`);
+        const ts = el.querySelector('.bubble-text');
+        const data = allBubblesData.find(d => d.id === id);
+        if(data) data.text = ts.innerText;
+        el.classList.remove('active');
+        ts.contentEditable = false;
+        saveData();
+    }
+
+    // --- タブ管理 ---
+    function askNewWorldName() {
+        const name = prompt("誰の画面を作りますか？");
+        if (name && name.trim()) {
+            const newId = Date.now();
+            worldList.push({ id: newId, name: name.trim() });
+            renderTabs();
+            switchWorld(newId);
+        }
+    }
+
+    function editTabName(id) {
+        const world = worldList.find(w => w.id === id);
+        const newName = prompt("名前を変更しますか？", world.name);
+        if (newName && newName.trim()) {
+            world.name = newName.trim();
+            renderTabs();
+            saveData();
+        }
+    }
+
+    function handleLongPress(id) {
+        pressTimer = window.setTimeout(() => editTabName(id), 800);
+    }
+    document.addEventListener('touchend', () => clearTimeout(pressTimer));
+
+    // 画面外クリックで解除
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.bubble') && !e.target.closest('.bottom-panel')) {
+            document.querySelectorAll('.bubble.active').forEach(b => {
+                const id = b.getAttribute('data-id');
+                doneBubble({stopPropagation:()=>{}}, parseInt(id));
+            });
+        }
+    });
+</script>
+
+</body>
+</html>
